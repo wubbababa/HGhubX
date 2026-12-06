@@ -87,10 +87,12 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
             className="flex-1 min-w-0 bg-transparent text-[14px] text-on placeholder-dim outline-none" />
           {q && <Button aria-label="清空搜索" type="button" onClick={() => { results.clear(); setQ(""); setSubmitted(""); inputRef.current?.focus(); }} className="ios-icon-button ios-search-clear"><IClose size={16} /></Button>}
         </Form>
-        <Button onClick={() => push({ kind: "ranks" })} aria-label="排行榜"
-          variant="primary" className="ios-icon-button ios-search-shortcut">
-          <ITrophy size={19} />
-        </Button>
+        {!whitelist.active && (
+          <Button onClick={() => push({ kind: "ranks" })} aria-label="排行榜"
+            variant="primary" className="ios-icon-button ios-search-shortcut">
+            <ITrophy size={19} />
+          </Button>
+        )}
       </div>
 
       <div className="flex-1 scroll-y px-4 pb-24">
@@ -181,7 +183,8 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
                 <div className="flex justify-center py-12"><Loader label="正在搜索" className="w-8 h-8 spinner" /></div>
               ) : !err && (
                 <Empty icon={<ISearch size={26} />} title="没有找到相关内容" sub="换个关键词试试，比如「都市」「逆袭」"
-                  action="看看热榜" onAction={() => push({ kind: "ranks" })} />
+                  action={whitelist.active ? undefined : "看看热榜"}
+                  onAction={whitelist.active ? undefined : () => push({ kind: "ranks" })} />
               )}
             </section>
           </>

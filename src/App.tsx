@@ -79,6 +79,14 @@ function StackPageContent({ page, onBack, wide, top, bottomInset }: {
   page: Page; onBack: () => void; wide: boolean; top: boolean; bottomInset: number;
 }) {
   const whitelist = useVideoWhitelist();
+  if (whitelist.active && page.kind === "ranks") {
+    return (
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-bg p-6 text-center">
+        <p className="text-[14px] text-mut">当前为精选白名单模式，排行榜暂不可访问。</p>
+        <Button variant="primary" className="min-h-10 px-5 rounded-(--r-ctl)" onClick={onBack}>返回</Button>
+      </div>
+    );
+  }
   if (whitelist.active && (page.kind === "posts" || page.kind === "post" || (page.kind === "feed" && page.feedKind === "post"))) {
     return (
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-bg p-6 text-center">

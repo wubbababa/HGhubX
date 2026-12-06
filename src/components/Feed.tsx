@@ -28,7 +28,7 @@ import {
   ILink, IList, ILockF, IPauseF, IPlayF, ISearch, IStar, IStarF, IVertSwap, IVol, IVolMute,
 } from "../icons";
 import { clampSeekTime, shouldEnforceVipTrial, syncVipStatusFromRemote, VIP_TRIAL_LIMIT_SECONDS } from "../vip";
-import { isVideoAllowed, useVideoWhitelist } from "../whitelist";
+import { isVideoAllowed, filterAllowedEpisodes, useVideoWhitelist } from "../whitelist";
 
 type Props = {
   videoIds: number[];
@@ -83,17 +83,18 @@ export default function Feed({ videoIds: rawVideoIds, startIndex = 0, title = ""
     return request;
   }, [accountScope, store.lineEpoch]);
   const requestPlay = useCallback((id: number, episode: number) => {
-    const key = `${accountScope}:${store.lineEpoch}:${id}:${episode}`;
+    const targetEp = whitelist.active ? 1 : episode;
+    const key = `${accountScope}:${store.lineEpoch}:${id}:${targetEp}`;
     let request = playRequests.current.get(key);
     if (!request) {
-      request = api.play(id, episode).finally(() => {
+      request = api.play(id, targetEp).finally(() => {
         if (playRequests.current.get(key) === request) playRequests.current.delete(key);
       });
       playRequests.current.set(key, request);
       if (playRequests.current.size > 12) playRequests.current.delete(playRequests.current.keys().next().value!);
     }
     return request;
-  }, [accountScope, store.lineEpoch]);
+  }, [accountScope, store.lineEpoch, whitelist.active]);
   const effectiveVideoIds = useMemo(
     () => mode === "context" && filtering ? videoIds.filter(id => {
       const key = `${accountScope}:${store.lineEpoch}:${kind}:${id}`;
@@ -131,7 +132,8 @@ export default function Feed({ videoIds: rawVideoIds, startIndex = 0, title = ""
     if (id !== undefined) setPosition({ id, index: next });
   }, []);
   const [renderIndex, setRenderIndex] = useState(startIndex);
-  const [epMap, setEpMap] = useState<Record<number, number>>(() => (startEp ? { [videoIds[startIndex]]: startEp } : {}));
+  const effectiveStartEp = whitelist.active ? 1 : (startEp || 1);
+  const [epMap, setEpMap] = useState<Record<number, number>>(() => (startEp && !whitelist.active ? { [videoIds[startIndex]]: startEp } : {}));
   const [playUrls, setPlayUrls] = useState<Record<string, string>>({});
   const [hevcUrls, setHevcUrls] = useState<Record<string, string>>({});
   const [playingKey, setPlayingKey] = useState("");
@@ -159,7 +161,9 @@ export default function Feed({ videoIds: rawVideoIds, startIndex = 0, title = ""
   }, [isTrialRestricted, showVipPrompt]);
   /* 续播：拿到时长后再 seek 一次（只对进入时那一条生效） */
   const resumeRef = useRef<{ key: string; t: number } | null>(
-    startTime && startTime > 1 ? { key: `${videoIds[startIndex]}:${startEp || 1}`, t: startTime } : null,
+    startTime && startTime > 1 && (!whitelist.active || (startEp || 1) === 1)
+      ? { key: `${videoIds[startIndex]}:${effectiveStartEp}`, t: startTime }
+      : null,
   );
   /* 观看进度：onTime 里节流写回 store，卸载时再兜一次 */
   const liveRef = useRef({ id: 0, ep: 1, dur: 0, t: 0, permissionKey: "", accountScope: "" });
@@ -244,7 +248,7 @@ export default function Feed({ videoIds: rawVideoIds, startIndex = 0, title = ""
   useEffect(() => { setTagMenu(false); }, [curId, store.lineEpoch, accountScope]);
   useEffect(() => { if (blocked && mode === "home" && active) onBlocked?.(curId); }, [blocked, mode, active, curId, onBlocked]);
   useEffect(() => { if (!allowed) { setPanel(null); setTagMenu(false); } }, [allowed]);
-  const curEp = epMap[curId] || 1;
+  const curEp = whitelist.active ? 1 : (epMap[curId] || 1);
   const liked = isLiked(curId, curEp, kind);
   const collected = isFav(curId, kind);
   const likeActionKey = `like:${kind}:${curId}:${curEp}`;
@@ -292,7 +296,11 @@ export default function Feed({ videoIds: rawVideoIds, startIndex = 0, title = ""
   }, [playUrl]);
   useEffect(() => { setZoom({ s: 1, x: 0, y: 0, g: false }); pinchRef.current = null; pointersRef.current.clear(); }, [playUrl]);
   useEffect(() => { videoRef.current?.trace("page.active", { active, view: mode, video_id: curId, episode: curEp }); }, [active, mode, curId, curEp]);
-  const episodes = detail?.episodes || [];
+  const rawEpisodes = detail?.episodes;
+  const episodes = useMemo(
+    () => (rawEpisodes ? (whitelist.active ? filterAllowedEpisodes(rawEpisodes) : rawEpisodes) : []),
+    [whitelist.active, rawEpisodes],
+  );
   const post = posts[curId];
 
   /* 观看进度：onTime 里每 5 秒落一次；退出播放页时再用 liveRef 兜一次 */
@@ -356,7 +364,7 @@ export default function Feed({ videoIds: rawVideoIds, startIndex = 0, title = ""
         like: detail?.counts?.like ?? 0,
         comment: detail?.counts?.comment ?? 0,
         collect: detail?.counts?.collect ?? 0,
-        episodes: detail?.episodes || [],
+        episodes,
       };
 
   const posterUrl = cover(meta.cover, 900);
@@ -437,7 +445,7 @@ export default function Feed({ videoIds: rawVideoIds, startIndex = 0, title = ""
   /* 统一的上下切换：swipeEp 开启且为多集视频时优先切集，否则切剧。
      桌面端键盘 ↑↓ 与右侧按钮都走这里，和移动端上下划手势保持一致。 */
   const stepDir = useCallback((dir: number) => {
-    if (swipeEp && kind === "video") {
+    if (!whitelist.active && swipeEp && kind === "video") {
       const ep = epMap[curId] || 1;
       const total = episodes.length;
       const want = dir === 1 ? (total === 0 || ep < total ? ep + 1 : 0) : (ep > 1 ? ep - 1 : 0);
@@ -448,10 +456,10 @@ export default function Feed({ videoIds: rawVideoIds, startIndex = 0, title = ""
       }
     }
     go(dir);
-  }, [swipeEp, kind, epMap, curId, episodes.length, go]);
+  }, [whitelist.active, swipeEp, kind, epMap, curId, episodes.length, go]);
 
   const canStep = (dir: number) => {
-    if (swipeEp && kind === "video") {
+    if (!whitelist.active && swipeEp && kind === "video") {
       const ep = epMap[curId] || 1;
       const total = episodes.length;
       if (dir === 1 ? (total === 0 || ep < total) : ep > 1) return true;
@@ -534,7 +542,7 @@ export default function Feed({ videoIds: rawVideoIds, startIndex = 0, title = ""
 
   /* 当前集拿到地址后再预取下一集，避免首帧加载期间争抢网络。 */
   useEffect(() => {
-    if (!active || !curId || kind !== "video" || !allowed || playingKey !== playKey || episodes.length === 0) return;
+    if (whitelist.active || !active || !curId || kind !== "video" || !allowed || playingKey !== playKey || episodes.length === 0) return;
     let alive = true;
     const ep = epMap[curId] || 1;
     const nextEpisode = ep + 1;
@@ -831,13 +839,13 @@ export default function Feed({ videoIds: rawVideoIds, startIndex = 0, title = ""
         const ep = epMap[curId] || 1;
         const total = episodes.length;
         const want = dir === 1 ? (total === 0 || ep < total ? ep + 1 : 0) : (ep > 1 ? ep - 1 : 0);
-        if (swipeEp && kind === "video" && want) {
+        if (!whitelist.active && swipeEp && kind === "video" && want) {
           setEpMap((m) => ({ ...m, [curId]: want }));
           toast(`第 ${want}集${total ? ` / ${total}` : ""}`, "info");
           try { navigator.vibrate?.(12); } catch { /* ignore */ }
           return;
         }
-        if (swipeEp) { go(dir); return; }
+        if (!whitelist.active && swipeEp) { go(dir); return; }
       }
     }
     if (!cancelled && g.mode === "idle" && Date.now() - g.t < 260) {
@@ -1108,6 +1116,7 @@ export default function Feed({ videoIds: rawVideoIds, startIndex = 0, title = ""
   };
 
   const pickEp = (ep: number) => {
+    if (whitelist.active && ep !== 1) return;
     setEpMap((m) => ({ ...m, [curId]: ep }));
     setPanel(null);
   };
@@ -1194,7 +1203,7 @@ export default function Feed({ videoIds: rawVideoIds, startIndex = 0, title = ""
             <section key={vid} className={sectionClass} inert={!isActive || undefined} aria-hidden={!isActive || undefined}>
               {isActive && playUrl ? (
                 <div ref={holdTargetRef} data-mobile-hold-target={!isDesktop || undefined}
-                  className="absolute inset-0" style={{ touchAction: swipeEp ? "none" : "pan-y" }}
+                  className="absolute inset-0" style={{ touchAction: !whitelist.active && swipeEp ? "none" : "pan-y" }}
                   onPointerDown={onDown} onPointerMove={onMove} onPointerUp={(e) => onUp(false, e)} onPointerCancel={(e) => onUp(true, e)} onLostPointerCapture={(e) => onUp(true, e)}>
                 <div style={{ position: "absolute", inset: 0, transform: isDesktop ? undefined : `translate3d(${zoom.x}px, ${zoom.y}px, 0) scale(${zoom.s})`, transformOrigin: "center center", transition: isDesktop || zoom.g ? "none" : "transform .18s ease-out" }}>
                 <VideoSurface ref={videoRef} src={playUrl} poster={posterUrl} autoPlay active={active && !tagMenu && !showHoldGuide} muted={muted}
@@ -1540,8 +1549,8 @@ export default function Feed({ videoIds: rawVideoIds, startIndex = 0, title = ""
           maxAllowed={isTrialRestricted ? VIP_TRIAL_LIMIT_SECONDS : undefined}
           nextDisabled={!episodes.some((e) => e.ep_num === curEp + 1) && index >= effectiveVideoIds.length - 1}
           nextTitle={episodes.some((e) => e.ep_num === curEp + 1) ? "下一集 E" : "下一部 ↓"}
-          swipeEp={swipeEp}
-          onToggleSwipe={() => { setSwipeEp(!swipeEp); toast(swipeEp ? "上下划切集已关闭" : "上下划切集已开启"); }}
+          swipeEp={whitelist.active ? false : swipeEp}
+          onToggleSwipe={whitelist.active ? undefined : () => { setSwipeEp(!swipeEp); toast(swipeEp ? "上下划切集已关闭" : "上下划切集已开启"); }}
           onToggle={() => videoRef.current?.toggle()}
           onSeek={(t, source) => {
             const valid = clampSeekTime(t, store.user);

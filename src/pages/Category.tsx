@@ -94,8 +94,8 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
       </div>
 
       <div className="flex-1 scroll-y pb-24 pt-2">
-        {/* 排行榜入口：只在移动端显示（底部导航没有排行榜，桌面侧栏已有） */}
-        {!wide && (
+        {/* 排行榜入口：只在移动端且非白名单模式下显示（底部导航没有排行榜，桌面侧栏已有） */}
+        {!wide && !whitelist.active && (
           <CollectionLink icon={<ITrophy size={18} />} title="排行榜" subtitle="热播榜 · 推荐榜 · 潜力榜"
             onClick={() => push({ kind: "ranks" })} className="mb-2.5 w-full" />
         )}

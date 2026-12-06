@@ -117,12 +117,14 @@ export function DesktopRail({ collapsed }: { collapsed: boolean }) {
               <span className="win-nav-copy">{label}</span>
             </Button>
           ))}
-          <Button aria-label="排行榜" className={`win-nav-item ${railPage === "ranks" ? "is-selected" : ""}`}
-            aria-current={railPage === "ranks" ? "page" : undefined}
-            onClick={() => { if (railPage !== "ranks") push({ kind: "ranks" }); }}>
-            <span className="win-nav-symbol"><ITrophy size={21} strokeWidth={1.7} /></span>
-            <span className="win-nav-copy">排行榜</span>
-          </Button>
+          {!whitelist.active && (
+            <Button aria-label="排行榜" className={`win-nav-item ${railPage === "ranks" ? "is-selected" : ""}`}
+              aria-current={railPage === "ranks" ? "page" : undefined}
+              onClick={() => { if (railPage !== "ranks") push({ kind: "ranks" }); }}>
+              <span className="win-nav-symbol"><ITrophy size={21} strokeWidth={1.7} /></span>
+              <span className="win-nav-copy">排行榜</span>
+            </Button>
+          )}
           <Button aria-label="设置" className={`win-nav-item ${railPage === "settings" ? "is-selected" : ""}`}
             aria-current={railPage === "settings" ? "page" : undefined}
             onClick={() => { if (railPage !== "settings") push({ kind: "settings" }); }}>

@@ -151,6 +151,12 @@ export function filterAllowedVideos<T extends { id?: number; video_id?: number }
   return items.filter((item) => isVideoAllowed(item.id ?? item.video_id));
 }
 
+/** 白名单模式下仅保留第一集 */
+export function filterAllowedEpisodes<T extends { ep_num: number }>(episodes: readonly T[]): T[] {
+  if (!isWhitelistActive()) return episodes as T[];
+  return episodes.filter((ep) => ep.ep_num === 1);
+}
+
 export function useVideoWhitelist() {
   const current = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const active = !isTauriApp && current.status === "ready" && current.enabled;

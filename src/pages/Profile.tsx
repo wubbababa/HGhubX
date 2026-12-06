@@ -10,6 +10,7 @@ import { useContentPreferences } from "../contentPreferences";
 import { CollectionLink, CollectionLinks } from "../components/CollectionLink";
 import { IChevR, IClock, ICrown, IHeart, ILogout, ISettings, IStar, IUser, IUserF } from "../icons";
 import { checkIsVip } from "../vip";
+import { useVideoWhitelist } from "../whitelist";
 
 /* Account changes discard cached details synchronously, before another account can paint. */
 export default function Profile({ wide }: { wide: boolean }) {
@@ -18,8 +19,9 @@ export default function Profile({ wide }: { wide: boolean }) {
 }
 
 function ProfileContent({ wide }: { wide: boolean }) {
+  const whitelist = useVideoWhitelist();
   const { blockReason } = useContentPreferences();
-  const { user, setLoginOpen, setVipOpen, logout, history, favs, clearHistory, push, accountSync, syncAccount } = useStore();
+  const { user, setLoginOpen, setVipOpen, logout, history, favs, clearHistory, push, setTab: setAppTab, accountSync, syncAccount } = useStore();
   const [tab, setTab] = useState<"fav" | "history">("fav");
   const [cache, setCache] = useState<Record<number, Detail>>({});
   const cacheRef = useRef(cache);
@@ -213,13 +215,16 @@ function ProfileContent({ wide }: { wide: boolean }) {
             <div className={`ios-media-grid ${wide ? "is-wide" : ""}`}>
               {cards.map((c) => {
                 const progress = progressOf(c.id);
+                const visibleProgress = progress && (!whitelist.active || progress.ep === 1) ? progress : undefined;
                 return <MediaCard key={c.id} blockedReason={blockReason(c.tags)} title={c.title} cover={c.cover} score={c.score}
-                  badge={c.is_finished ? "已完结" : `${c.episode_count} 集`}
+                  badge={whitelist.active ? "第 1 集" : (c.is_finished ? "已完结" : `${c.episode_count} 集`)}
                   subtitle={c.tags?.slice(0, 2).join(" · ")}
-                  progress={progress ? `第 ${progress.ep} 集 · ${fmtTime(progress.t)}` : undefined}
+                  progress={visibleProgress ? `第 ${visibleProgress.ep} 集 · ${fmtTime(visibleProgress.t)}` : undefined}
                   onOpen={() => push({
                     kind: "feed", videoIds: cards.map(x => x.id), index: cards.findIndex(x => x.id === c.id),
-                    title: tab === "fav" ? "我的收藏" : "观看历史", startEp: progress?.ep, startTime: progress?.t,
+                    title: tab === "fav" ? "我的收藏" : "观看历史",
+                    startEp: whitelist.active ? 1 : visibleProgress?.ep,
+                    startTime: visibleProgress?.t,
                   })} />;
               })}
             </div>
@@ -231,7 +236,8 @@ function ProfileContent({ wide }: { wide: boolean }) {
             <Empty icon={tab === "fav" ? <IStar size={24} /> : <IClock size={24} />}
               title={tab === "fav" ? "还没有收藏" : "还没有观看记录"}
               sub={tab === "fav" ? "在剧集页点收藏，之后就能在这里找到" : "看过的剧集会出现在这里"}
-              action="去逛逛" onAction={() => push({ kind: "ranks" })} />
+              action={whitelist.active ? "去首页看看" : "去逛逛"}
+              onAction={() => (whitelist.active ? setAppTab("home") : push({ kind: "ranks" }))} />
           )}
           {cards.length > 0 && failed.length > 0 && <div role="status" className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-mut">
             <span>{failed.length} 项内容加载失败，已加载内容仍可浏览。</span>
